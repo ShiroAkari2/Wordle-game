@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<title>Wordle!!</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Wordle!! - tebak kata 5 huruf hanya dari petunjuk jumlah. By ShiroAkari.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #eef2f8;
+    --panel: #ffffff;
+    --ink: #1c2742;
+    --muted: #6b7794;
+    --tile: #d3dae7;
+    --green: #2f9e63;
+    --yellow: #e8b02c;
+    --red: #de4c58;
+    --accent: #3d5afe;
+    --radius: 12px;
+    --tile-size: clamp(42px, 11vw, 58px);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Fredoka", "Nunito", "Segoe UI Rounded", system-ui, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px 12px 28px;
+    position: relative;
+  }
+  header { text-align: center; margin-bottom: 14px; }
+  h1 {
+    margin: 0;
+    font-size: clamp(2.4rem, 9vw, 3.4rem);
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    line-height: 1;
+  }
+  .by { margin: 4px 0 0; font-size: 0.78rem; color: var(--muted); }
+  .hint { margin: 10px auto 0; max-width: 34ch; font-size: 0.95rem; color: var(--muted); }
+
+  .controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 10px; margin-top: 12px; }
+  .lang { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--panel); box-shadow: inset 0 0 0 2px var(--tile); }
+  .lang button {
+    border: 0; background: transparent; color: var(--muted); cursor: pointer;
+    font-family: inherit; font-size: 0.9rem; font-weight: 500;
+    padding: 6px 16px; border-radius: 999px;
+  }
+  .lang button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+  .lang button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  main { width: 100%; max-width: 440px; }
+
+  .board { display: grid; gap: 6px; justify-content: center; }
+  .row { display: flex; align-items: center; gap: 6px; }
+  .tiles, .counts { display: flex; gap: 6px; }
+  .counts { margin-left: 8px; }
+
+  .tile, .count {
+    width: var(--tile-size);
+    height: var(--tile-size);
+    border-radius: var(--radius);
+    display: grid;
+    place-items: center;
+    font-weight: 600;
+    font-size: calc(var(--tile-size) * 0.5);
+    border: 0;
+    padding: 0;
+    font-family: inherit;
+  }
+  .tile { background: var(--panel); color: var(--ink); box-shadow: inset 0 0 0 2px var(--tile); }
+  .tile.filled { box-shadow: inset 0 0 0 2px var(--ink); }
+  .tile.done { box-shadow: none; background: var(--tile); cursor: pointer; }
+  .tile.done[data-m="1"] { background: var(--yellow); color: #fff; }
+  .tile.done[data-m="2"] { background: var(--green); color: #fff; }
+  .tile.done[data-m="3"] { background: var(--red); color: #fff; }
+  .tile.done:focus-visible, .key:focus-visible, .new-game:focus-visible {
+    outline: 3px solid var(--accent); outline-offset: 2px;
+  }
+
+  .count { width: calc(var(--tile-size) * 0.78); color: #fff; box-shadow: none; }
+    .count.g { background: var(--green); }
+  .count.y { background: var(--yellow); }
+  .count.r { background: var(--red); }
+  .count.pop { animation: pop 0.28s ease-out both; }
+  @keyframes pop { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+  .new-game {
+    position: absolute; top: 10px; left: 12px;
+    border: 0; border-radius: 999px; cursor: pointer;
+    background: var(--accent); color: #fff;
+    font-family: inherit; font-size: 0.85rem; font-weight: 500;
+    padding: 7px 14px;
+  }
+  .new-game:hover { filter: brightness(1.1); }
+  .hint-btn {
+    position: absolute; top: 10px; right: 12px;
+    border: 0; background: transparent; cursor: pointer;
+    font-family: inherit; font-size: 0.78rem; font-weight: 500; color: var(--muted);
+    padding: 6px 10px; border-radius: 999px;
+  }
+  .hint-btn:hover:not(:disabled) { color: var(--ink); box-shadow: inset 0 0 0 2px var(--tile); }
+  .hint-btn:disabled { opacity: 0.45; cursor: default; }
+  .hint-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .hint-line { min-height: 1.4em; margin: 8px 0 0; text-align: center; font-weight: 500; letter-spacing: 0.12em; color: var(--ink); }
+  .reveal { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 14px 0 0; }
+  .reveal[hidden] { display: none; }
+  .reveal p { margin: 0; font-size: 0.9rem; color: var(--muted); }
+  .reveal .tiles .tile.done { cursor: default; }
+  .legend { display: flex; justify-content: center; gap: 16px; margin: 14px 0 4px; font-size: 0.85rem; color: var(--muted); }
+  .legend span::before {
+    content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+    margin-right: 6px; background: var(--c);
+  }
+
+  .status { min-height: 1.6em; text-align: center; margin: 10px 0; font-weight: 500; }
+  .status.win { color: var(--green); }
+  .status.lose { color: var(--red); }
+
+  .keyboard { display: grid; gap: 6px; margin-top: 6px; }
+  .krow { display: flex; justify-content: center; gap: 5px; }
+  .key {
+    flex: 1; max-width: 42px; height: 48px;
+    border: 0; border-radius: 10px; cursor: pointer;
+    background: var(--panel); color: var(--ink);
+    font-family: inherit; font-size: 1rem; font-weight: 500;
+    box-shadow: 0 1px 0 var(--tile);
+  }
+  .key.wide { max-width: 64px; font-size: 0.8rem; }
+  .key[data-s="g"] { background: var(--green); color: #fff; }
+  .key[data-s="y"] { background: var(--yellow); color: #fff; }
+  .key[data-s="r"] { background: var(--red); color: #fff; }
+  .board.classic .counts { display: none; }
+  .board.classic .tile.done { cursor: default; }
+  .key:active { transform: translateY(1px); }
+
+
+  .shake { animation: shake 0.3s; }
+  @keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .count.pop, .shake { animation: none; }
+  }
+</style>
+</head>
+<body>
+<button type="button" class="new-game" id="newGame">New Game</button>
+<button type="button" class="hint-btn" id="hintBtn" aria-label="Minta hint">Hint! (<span id="hintLeft">2</span>)</button>
+<header>
+  <h1>Wordle!!</h1>
+  <p class="by">by : ShiroAkari</p>
+  <div class="controls">
+    <div class="lang" id="modeGroup" role="group" aria-label="Mode permainan">
+      <button type="button" data-mode="guess" aria-pressed="true">Tebak Warna</button>
+      <button type="button" data-mode="classic" aria-pressed="false">Klasik</button>
+    </div>
+    <div class="lang" id="langGroup" role="group" aria-label="Bahasa kata">
+      <button type="button" data-lang="id" aria-pressed="true">Indonesia</button>
+      <button type="button" data-lang="en" aria-pressed="false">English</button>
+    </div>
+  </div>
+  <p class="hint" id="hint">Tebak kata 5 huruf. Kamu hanya diberi jumlahnya, bukan huruf mana yang benar.</p>
+</header>
+
+<main>
+  <div class="board" id="board" aria-label="Papan tebakan"></div>
+  <div class="reveal" id="reveal" hidden></div>
+
+  <div class="legend">
+    <span style="--c:var(--green)">Right!</span>
+    <span style="--c:var(--yellow)">Wrong Position</span>
+    <span style="--c:var(--red)">Wrong!</span>
+  </div>
+  <p class="hint-line" id="hintLine" aria-live="polite"></p>
+  <p class="status" id="status" role="status" aria-live="polite"></p>
+
+  <div class="keyboard" id="keyboard"></div>
+
+</main>
+
+<script src="words-en.js"></script>
+<script src="words-id.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var MAX_TRIES = 8;
+  var LEN = 5;
+
+  var LISTS = { en: window.WORDS_EN || [], id: window.WORDS_ID || [] };
+  var lang = "id";
+  try { var saved = localStorage.getItem("wordle-lang"); if (saved === "en" || saved === "id") lang = saved; } catch (e) {}
+
+  var boardEl = document.getElementById("board");
+  var statusEl = document.getElementById("status");
+  var keyboardEl = document.getElementById("keyboard");
+
+  var mode = "guess"; // "guess" = tebak warna sendiri, "classic" = warna langsung diberi tahu
+  try { var savedMode = localStorage.getItem("wordle-mode"); if (savedMode === "guess" || savedMode === "classic") mode = savedMode; } catch (e) {}
+  var hintEl = document.getElementById("hint");
+  var hintBtn = document.getElementById("hintBtn");
+  var hintLeftEl = document.getElementById("hintLeft");
+  var hintLineEl = document.getElementById("hintLine");
+  var revealEl = document.getElementById("reveal");
+  var MAX_HINTS = 2;
+  var hintPos = [];
+
+  var secret, guesses, current, over;
+
+  function pick() {
+    var list = LISTS[lang];
+    if (!list || !list.length) return null;
+    return list[Math.floor(Math.random() * list.length)].toUpperCase();
+  }
+
+  // Hitung jumlah hijau, kuning, merah (aturan duplikat huruf seperti Wordle)
+  function score(guess, answer) {
+    var green = 0, yellow = 0;
+    var pool = {};
+    var i, c;
+    for (i = 0; i < LEN; i++) {
+      if (guess[i] === answer[i]) { green++; }
+      else { pool[answer[i]] = (pool[answer[i]] || 0) + 1; }
+    }
+    for (i = 0; i < LEN; i++) {
+      if (guess[i] !== answer[i]) {
+        c = guess[i];
+        if (pool[c] > 0) { yellow++; pool[c]--; }
+      }
+    }
+    return { g: green, y: yellow, r: LEN - green - yellow };
+  }
+
+  // Warna per huruf: 2 = hijau, 1 = kuning, 3 = merah (tidak ada)
+  function marks(guess, answer) {
+    var res = [3, 3, 3, 3, 3];
+    var pool = {};
+    var i;
+    for (i = 0; i < LEN; i++) {
+      if (guess[i] === answer[i]) { res[i] = 2; }
+      else { pool[answer[i]] = (pool[answer[i]] || 0) + 1; }
+    }
+    for (i = 0; i < LEN; i++) {
+      if (res[i] !== 2 && pool[guess[i]] > 0) { res[i] = 1; pool[guess[i]]--; }
+    }
+    return res;
+  }
+
+  var KEY_RANK = { g: 3, y: 2, r: 1 };
+  function paintKey(letter, st) {
+    var key = keyboardEl.querySelector('.key[data-v="' + letter + '"]');
+    if (!key) return;
+    var cur = key.getAttribute("data-s");
+    if (!cur || KEY_RANK[st] > KEY_RANK[cur]) key.setAttribute("data-s", st);
+  }
+
+  function buildBoard() {
+    boardEl.innerHTML = "";
+    boardEl.classList.toggle("classic", mode === "classic");
+    for (var r = 0; r < MAX_TRIES; r++) {
+      var row = document.createElement("div");
+      row.className = "row";
+      var tiles = document.createElement("div");
+      tiles.className = "tiles";
+      for (var t = 0; t < LEN; t++) {
+        var tile = document.createElement("button");
+        tile.type = "button";
+        tile.className = "tile";
+        tile.disabled = true;
+        tile.dataset.r = r; tile.dataset.c = t; tile.dataset.m = 0;
+        tiles.appendChild(tile);
+      }
+      var counts = document.createElement("div");
+      counts.className = "counts";
+      ["g", "y", "r"].forEach(function (k) {
+        var cell = document.createElement("div");
+        cell.className = "count " + k;
+        cell.dataset.k = k;
+        counts.appendChild(cell);
+      });
+      row.appendChild(tiles);
+      row.appendChild(counts);
+      boardEl.appendChild(row);
+    }
+  }
+
+  function rowEl(r) { return boardEl.children[r]; }
+
+  function renderCurrent() {
+    var r = guesses.length;
+    if (r >= MAX_TRIES) return;
+    var tiles = rowEl(r).querySelectorAll(".tile");
+    for (var i = 0; i < LEN; i++) {
+      tiles[i].textContent = current[i] || "";
+      tiles[i].classList.toggle("filled", !!current[i]);
+    }
+  }
+
+  function updateHintBtn() {
+    hintLeftEl.textContent = MAX_HINTS - hintPos.length;
+    hintBtn.disabled = over || !secret || hintPos.length >= MAX_HINTS;
+  }
+
+  function giveHint() {
+    if (over || !secret || hintPos.length >= MAX_HINTS) return;
+    var free = [];
+    for (var i = 0; i < LEN; i++) { if (hintPos.indexOf(i) < 0) free.push(i); }
+    hintPos.push(free[Math.floor(Math.random() * free.length)]);
+    hintLineEl.textContent = "Hint: " + secret.split("").map(function (c, i) {
+      return hintPos.indexOf(i) >= 0 ? c : "_";
+    }).join(" ");
+    updateHintBtn();
+  }
+
+  function showAnswer() {
+    revealEl.innerHTML = "";
+    var label = document.createElement("p");
+    label.textContent = "Jawabannya:";
+    var tiles = document.createElement("div");
+    tiles.className = "tiles";
+    secret.split("").forEach(function (c) {
+      var t = document.createElement("div");
+      t.className = "tile done";
+      t.dataset.m = 2;
+      t.textContent = c;
+      tiles.appendChild(t);
+    });
+    revealEl.appendChild(label);
+    revealEl.appendChild(tiles);
+    revealEl.hidden = false;
+  }
+
+  function say(msg, cls) {
+    statusEl.textContent = msg || "";
+    statusEl.className = "status" + (cls ? " " + cls : "");
+  }
+
+  function submit() {
+    if (over) return;
+    if (current.length < LEN) {
+      rowEl(guesses.length).classList.remove("shake");
+      void rowEl(guesses.length).offsetWidth;
+      rowEl(guesses.length).classList.add("shake");
+      say("Kata harus 5 huruf.");
+      return;
+    }
+    var word = current.join("");
+    var s = score(word, secret);
+    var r = guesses.length;
+    guesses.push(word);
+    current = [];
+
+    var row = rowEl(r);
+    var tiles = row.querySelectorAll(".tile");
+    var mk = marks(word, secret);
+    for (var i = 0; i < LEN; i++) {
+      tiles[i].classList.remove("filled");
+      tiles[i].classList.add("done");
+      if (mode === "classic") {
+        var m = mk[i];
+        tiles[i].dataset.m = m;
+        tiles[i].disabled = true;
+        tiles[i].setAttribute("aria-label", "Huruf " + word[i] + ", " + (m === 2 ? "Right!" : m === 1 ? "Wrong Position" : "Wrong!"));
+        paintKey(word[i], m === 2 ? "g" : m === 1 ? "y" : "r");
+      } else {
+        tiles[i].disabled = false;
+        tiles[i].setAttribute("aria-label", "Huruf " + word[i] + ", ketuk untuk menandai");
+      }
+    }
+    row.querySelectorAll(".count").forEach(function (cell, idx) {
+      var k = cell.dataset.k;
+      cell.textContent = s[k];
+      cell.classList.add("on", "pop");
+      cell.style.animationDelay = idx * 90 + "ms";
+    });
+
+    if (word === secret) {
+      over = true;
+      say("Benar! Jawabannya " + secret + " (" + guesses.length + " tebakan).", "win");
+      updateHintBtn();
+    } else if (guesses.length >= MAX_TRIES) {
+      over = true;
+      say("Kesempatan habis. Jawabannya " + secret + ".", "lose");
+      showAnswer();
+      updateHintBtn();
+    } else {
+      say("");
+    }
+  }
+
+  function typeLetter(ch) {
+    if (over || current.length >= LEN) return;
+    current.push(ch);
+    say("");
+    renderCurrent();
+  }
+
+  function backspace() {
+    if (over) return;
+    current.pop();
+    renderCurrent();
+  }
+
+  // Tandai huruf manual: abu, kuning, hijau, merah
+  boardEl.addEventListener("click", function (e) {
+    var tile = e.target.closest(".tile.done");
+    if (!tile) return;
+    tile.dataset.m = (Number(tile.dataset.m) + 1) % 4;
+  });
+
+  function buildKeyboard() {
+    var rows = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"];
+    keyboardEl.innerHTML = "";
+    rows.forEach(function (letters, idx) {
+      var kr = document.createElement("div");
+      kr.className = "krow";
+      if (idx === 2) kr.appendChild(makeKey("Enter", "Enter", true));
+      letters.split("").forEach(function (l) { kr.appendChild(makeKey(l, l)); });
+      if (idx === 2) kr.appendChild(makeKey("Hapus", "Backspace", true));
+      keyboardEl.appendChild(kr);
+    });
+  }
+
+  function makeKey(label, value, wide) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "key" + (wide ? " wide" : "");
+    b.textContent = label;
+    b.dataset.v = value;
+    return b;
+  }
+
+  keyboardEl.addEventListener("click", function (e) {
+    var k = e.target.closest(".key");
+    if (!k) return;
+    handle(k.dataset.v);
+  });
+
+  function handle(v) {
+    if (v === "Enter") submit();
+    else if (v === "Backspace") backspace();
+    else if (/^[A-Z]$/.test(v)) typeLetter(v);
+  }
+
+  document.addEventListener("keydown", function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.closest && e.target.closest("button") && e.key === "Enter") return;
+    if (e.key === "Enter") { e.preventDefault(); handle("Enter"); }
+    else if (e.key === "Backspace") handle("Backspace");
+    else if (/^[a-zA-Z]$/.test(e.key)) handle(e.key.toUpperCase());
+  });
+
+  function start() {
+    secret = pick();
+    keyboardEl.querySelectorAll(".key").forEach(function (k) { k.removeAttribute("data-s"); });
+    hintEl.textContent = mode === "classic"
+      ? "Tebak kata 5 huruf. Setiap huruf langsung diberi warna sebagai petunjuk."
+      : "Tebak kata 5 huruf. Kamu hanya diberi jumlahnya, bukan huruf mana yang benar.";
+    guesses = [];
+    current = [];
+    hintPos = [];
+    hintLineEl.textContent = "";
+    revealEl.hidden = true;
+    revealEl.innerHTML = "";
+    buildBoard();
+    if (!secret) {
+      over = true;
+      updateHintBtn();
+      say("Daftar kata tidak ditemukan. Pastikan words-id.js dan words-en.js ada di folder yang sama dengan index.html.", "lose");
+      return;
+    }
+    over = false;
+    updateHintBtn();
+    say("");
+  }
+
+  hintBtn.addEventListener("click", function () { giveHint(); hintBtn.blur(); });
+  document.getElementById("newGame").addEventListener("click", start);
+
+  var langButtons = document.querySelectorAll("#langGroup button");
+  var modeButtons = document.querySelectorAll("#modeGroup button");
+  function syncLang() {
+    langButtons.forEach(function (b) {
+      b.setAttribute("aria-pressed", b.dataset.lang === lang ? "true" : "false");
+    });
+    document.documentElement.lang = lang === "en" ? "en" : "id";
+  }
+  langButtons.forEach(function (b) {
+    b.addEventListener("click", function () {
+      if (b.dataset.lang === lang) return;
+      lang = b.dataset.lang;
+      try { localStorage.setItem("wordle-lang", lang); } catch (e) {}
+      syncLang();
+      start();
+      b.blur();
+    });
+  });
+
+  function syncMode() {
+    modeButtons.forEach(function (b) {
+      b.setAttribute("aria-pressed", b.dataset.mode === mode ? "true" : "false");
+    });
+  }
+  modeButtons.forEach(function (b) {
+    b.addEventListener("click", function () {
+      if (b.dataset.mode === mode) return;
+      mode = b.dataset.mode;
+      try { localStorage.setItem("wordle-mode", mode); } catch (e) {}
+      syncMode();
+      start();
+      b.blur();
+    });
+  });
+
+  buildKeyboard();
+  syncLang();
+  syncMode();
+  start();
+})();
+</script>
+</body>
+</html>
