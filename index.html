@@ -13,14 +13,14 @@
     --bg: #eef2f8;
     --panel: #ffffff;
     --ink: #1c2742;
-    --muted: #6b7794;
+    --muted: #56617d;
     --tile: #d3dae7;
-    --green: #2f9e63;
+    --green: #23804d;
     --yellow: #e8b02c;
-    --red: #de4c58;
+    --red: #c9323f;
     --accent: #3d5afe;
     --radius: 12px;
-    --tile-size: clamp(42px, 11vw, 58px);
+    --tile-size: min(58px, calc((100vw - 74px) / 7.34));
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; min-height: 100%; }
@@ -31,7 +31,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 20px 12px 28px;
+    padding: 52px 12px 28px;
     position: relative;
   }
   header { text-align: center; margin-bottom: 14px; }
@@ -147,10 +147,18 @@
   @media (prefers-reduced-motion: reduce) {
     .count.pop, .shake { animation: none; }
   }
+  .tile.done[data-m="1"], .count.y, .key[data-s="y"] { color: var(--ink); }
+  .tile { position: relative; }
+  .tile.done::after { position: absolute; top: 1px; right: 4px; font-size: 0.45em; }
+  .tile.done[data-m="1"]::after { content: "↔"; }
+  .tile.done[data-m="2"]::after { content: "✓"; }
+  .tile.done[data-m="3"]::after { content: "✕"; }
+  .legend { flex-wrap: wrap; gap: 6px 14px; }
+  .legend span { white-space: nowrap; }
 </style>
 </head>
 <body>
-<button type="button" class="new-game" id="newGame">New Game</button>
+<button type="button" class="new-game" id="newGame">Game baru</button>
 <button type="button" class="hint-btn" id="hintBtn" aria-label="Minta hint">Hint! (<span id="hintLeft">2</span>)</button>
 <header>
   <h1>Wordle!!</h1>
@@ -165,7 +173,7 @@
       <button type="button" data-lang="en" aria-pressed="false">English</button>
     </div>
   </div>
-  <p class="hint" id="hint">Tebak kata 5 huruf. Kamu hanya diberi jumlahnya, bukan huruf mana yang benar.</p>
+  <p class="hint" id="hint">Tebak kata 5 huruf. Kamu hanya diberi jumlahnya. Ketuk kotak yang sudah ditebak untuk menandainya.</p>
 </header>
 
 <main>
@@ -173,9 +181,9 @@
   <div class="reveal" id="reveal" hidden></div>
 
   <div class="legend">
-    <span style="--c:var(--green)">Right!</span>
-    <span style="--c:var(--yellow)">Wrong Position</span>
-    <span style="--c:var(--red)">Wrong!</span>
+    <span style="--c:var(--green)">✓ Tepat</span>
+    <span style="--c:var(--yellow)">↔ Salah posisi</span>
+    <span style="--c:var(--red)">✕ Tidak ada</span>
   </div>
   <p class="hint-line" id="hintLine" aria-live="polite"></p>
   <p class="status" id="status" role="status" aria-live="polite"></p>
@@ -186,11 +194,18 @@
 
 <script src="words-en.js"></script>
 <script src="words-id.js"></script>
+<script src="valid-en.js"></script>
+<script src="valid-id.js"></script>
 <script>
 (function () {
   "use strict";
 
   var MAX_TRIES = 8;
+  var VALID = {
+    en: new Set((window.VALID_EN || "").toUpperCase().split(" ")),
+    id: new Set((window.VALID_ID || "").toUpperCase().split(" "))
+  };
+  var MARK_NAMES = ["belum ditandai", "salah posisi", "tepat", "tidak ada"];
   var LEN = 5;
 
   var LISTS = { en: window.WORDS_EN || [], id: window.WORDS_ID || [] };
@@ -351,6 +366,15 @@
       return;
     }
     var word = current.join("");
+    // Kalau file kamus gagal dimuat (size 1), jangan blokir semua tebakan
+    if (VALID[lang].size > 1 && !VALID[lang].has(word)) {
+      var bad = rowEl(guesses.length);
+      bad.classList.remove("shake");
+      void bad.offsetWidth;
+      bad.classList.add("shake");
+      say(word + " tidak ada di kamus.");
+      return;
+    }
     var s = score(word, secret);
     var r = guesses.length;
     guesses.push(word);
@@ -366,7 +390,7 @@
         var m = mk[i];
         tiles[i].dataset.m = m;
         tiles[i].disabled = true;
-        tiles[i].setAttribute("aria-label", "Huruf " + word[i] + ", " + (m === 2 ? "Right!" : m === 1 ? "Wrong Position" : "Wrong!"));
+        tiles[i].setAttribute("aria-label", "Huruf " + word[i] + ", " + MARK_NAMES[m]);
         paintKey(word[i], m === 2 ? "g" : m === 1 ? "y" : "r");
       } else {
         tiles[i].disabled = false;
@@ -376,6 +400,8 @@
     row.querySelectorAll(".count").forEach(function (cell, idx) {
       var k = cell.dataset.k;
       cell.textContent = s[k];
+      cell.setAttribute("aria-label", s[k] + " huruf " + MARK_NAMES[{ y: 1, g: 2, r: 3 }[k]]);
+      cell.setAttribute("role", "img");
       cell.classList.add("on", "pop");
       cell.style.animationDelay = idx * 90 + "ms";
     });
@@ -407,11 +433,18 @@
     renderCurrent();
   }
 
-  // Tandai huruf manual: abu, kuning, hijau, merah
+  // Urutan tanda: kosong, kuning, hijau, merah
   boardEl.addEventListener("click", function (e) {
     var tile = e.target.closest(".tile.done");
     if (!tile) return;
     tile.dataset.m = (Number(tile.dataset.m) + 1) % 4;
+    tile.setAttribute("aria-label", "Huruf " + tile.textContent + ", " + MARK_NAMES[tile.dataset.m]);
+  });
+
+  // Lepas fokus setelah klik/sentuh supaya Enter fisik mengirim tebakan; fokus keyboard (detail 0) dibiarkan
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (b && e.detail > 0) b.blur();
   });
 
   function buildKeyboard() {
@@ -461,7 +494,7 @@
     keyboardEl.querySelectorAll(".key").forEach(function (k) { k.removeAttribute("data-s"); });
     hintEl.textContent = mode === "classic"
       ? "Tebak kata 5 huruf. Setiap huruf langsung diberi warna sebagai petunjuk."
-      : "Tebak kata 5 huruf. Kamu hanya diberi jumlahnya, bukan huruf mana yang benar.";
+      : "Tebak kata 5 huruf. Kamu hanya diberi jumlahnya. Ketuk kotak yang sudah ditebak untuk menandainya.";
     guesses = [];
     current = [];
     hintPos = [];
@@ -489,8 +522,7 @@
     langButtons.forEach(function (b) {
       b.setAttribute("aria-pressed", b.dataset.lang === lang ? "true" : "false");
     });
-    document.documentElement.lang = lang === "en" ? "en" : "id";
-  }
+      }
   langButtons.forEach(function (b) {
     b.addEventListener("click", function () {
       if (b.dataset.lang === lang) return;
