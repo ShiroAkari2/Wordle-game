@@ -155,6 +155,15 @@
   .tile.done[data-m="3"]::after { content: "✕"; }
   .legend { flex-wrap: wrap; gap: 6px 14px; }
   .legend span { white-space: nowrap; }
+  .row.won .tile { animation: hop .45s ease both; }
+  .row.won .tile:nth-child(2) { animation-delay: .07s; } .row.won .tile:nth-child(3) { animation-delay: .14s; }
+  .row.won .tile:nth-child(4) { animation-delay: .21s; } .row.won .tile:nth-child(5) { animation-delay: .28s; }
+  @keyframes hop { 40% { transform: translateY(-10px); } }
+  .end { text-align: center; margin-bottom: 10px; }
+  .end[hidden] { display: none; }
+  .end p { margin: 0 0 8px; font-size: .9rem; color: var(--muted); white-space: pre-line; }
+  .end button { border: 0; border-radius: 10px; padding: 9px 16px; margin: 0 4px; font: 500 .9rem inherit; font-family: inherit; cursor: pointer; background: var(--accent); color: #fff; }
+  @media (prefers-reduced-motion: reduce) { .row.won .tile { animation: none; } }
 </style>
 </head>
 <body>
@@ -188,6 +197,7 @@
   <p class="hint-line" id="hintLine" aria-live="polite"></p>
   <p class="status" id="status" role="status" aria-live="polite"></p>
 
+  <div class="end" id="end" hidden><p id="stats" aria-live="polite"></p><button type="button" id="again">Main lagi</button><button type="button" id="share">Bagikan hasil</button></div>
   <div class="keyboard" id="keyboard"></div>
 
 </main>
@@ -224,6 +234,8 @@
   var hintLineEl = document.getElementById("hintLine");
   var revealEl = document.getElementById("reveal");
   var MAX_HINTS = 2;
+  var endEl = document.getElementById("end");
+  var statsEl = document.getElementById("stats");
   var hintPos = [];
 
   var secret, guesses, current, over;
@@ -325,12 +337,14 @@
   function giveHint() {
     if (over || !secret || hintPos.length >= MAX_HINTS) return;
     var free = [];
-    for (var i = 0; i < LEN; i++) { if (hintPos.indexOf(i) < 0) free.push(i); }
+    for (var i = 0; i < LEN; i++) { if (hintPos.indexOf(i) < 0 && !guesses.some(function (w) { return mode === "classic" && w[i] === secret[i]; })) free.push(i); }
+    if (!free.length) { say("Semua posisi sudah kamu temukan."); return; }
     hintPos.push(free[Math.floor(Math.random() * free.length)]);
     hintLineEl.textContent = "Hint: " + secret.split("").map(function (c, i) {
       return hintPos.indexOf(i) >= 0 ? c : "_";
     }).join(" ");
     updateHintBtn();
+    save();
   }
 
   function showAnswer() {
@@ -356,6 +370,81 @@
     statusEl.className = "status" + (cls ? " " + cls : "");
   }
 
+  function key() { return "wordle-game-" + lang + "-" + mode; }
+  function load(k, fallback) { try { return JSON.parse(localStorage.getItem(k)) || fallback; } catch (e) { return fallback; } }
+  function store(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+
+  function save() {
+    var marksNow = [].map.call(boardEl.querySelectorAll(".tile"), function (t) { return Number(t.dataset.m); });
+    store(key(), { secret: secret, guesses: guesses, marks: marksNow, hints: hintPos, over: over });
+  }
+
+  function paintRow(r, word) {
+    var row = rowEl(r), mk = marks(word, secret), s = score(word, secret);
+    row.querySelectorAll(".tile").forEach(function (t, i) {
+      t.textContent = word[i];
+      t.classList.remove("filled");
+      t.classList.add("done");
+      t.dataset.m = mode === "classic" ? mk[i] : 0;
+      t.disabled = mode === "classic";
+      t.setAttribute("aria-label", "Huruf " + word[i] + ", " + MARK_NAMES[t.dataset.m]);
+      if (mode === "classic") paintKey(word[i], ["", "y", "g", "r"][mk[i]]);
+    });
+    row.querySelectorAll(".count").forEach(function (cell, idx) {
+      var k = cell.dataset.k;
+      cell.textContent = s[k];
+      cell.setAttribute("role", "img");
+      cell.setAttribute("aria-label", s[k] + " huruf " + MARK_NAMES[{ y: 1, g: 2, r: 3 }[k]]);
+      cell.classList.add("pop");
+      cell.style.animationDelay = idx * 90 + "ms";
+    });
+  }
+
+  // Di mode Tebak Warna, warna keyboard mengikuti tanda pemain (hijau > kuning > merah)
+  function syncKeys() {
+    if (mode === "classic") return;
+    keyboardEl.querySelectorAll(".key").forEach(function (k) { k.removeAttribute("data-s"); });
+    boardEl.querySelectorAll(".tile.done").forEach(function (t) {
+      var st = ["", "y", "g", "r"][t.dataset.m];
+      if (st) paintKey(t.textContent, st);
+    });
+  }
+
+  function record(won) {
+    var st = load("wordle-stats", { played: 0, won: 0, streak: 0, best: 0 });
+    st.played++;
+    if (won) { st.won++; st.streak++; st.best = Math.max(st.best, st.streak); } else { st.streak = 0; }
+    store("wordle-stats", st);
+  }
+
+  function showEnd() {
+    var st = load("wordle-stats", { played: 0, won: 0, streak: 0, best: 0 });
+    var won = guesses[guesses.length - 1] === secret;
+    if (won) {
+      var row = rowEl(guesses.length - 1);
+      row.classList.add("won");
+      row.querySelectorAll(".tile").forEach(function (t) { t.dataset.m = 2; t.setAttribute("aria-label", "Huruf " + t.textContent + ", tepat"); });
+      say("Benar! Jawabannya " + secret + " (" + guesses.length + " tebakan).", "win");
+    } else {
+      say("Kesempatan habis. Jawabannya " + secret + ".", "lose");
+      showAnswer();
+    }
+    statsEl.textContent = "Main " + st.played + " · Menang " + Math.round(100 * st.won / (st.played || 1)) + "% · Streak " + st.streak + " · Terbaik " + st.best;
+    endEl.hidden = false;
+    syncKeys();
+  }
+
+  function share() {
+    var won = guesses[guesses.length - 1] === secret;
+    var text = "Wordle!! " + lang.toUpperCase() + " " + (won ? guesses.length : "X") + "/" + MAX_TRIES + "\n" + guesses.map(function (w) {
+      return marks(w, secret).map(function (m) { return m === 2 ? "🟩" : m === 1 ? "🟨" : "🟥"; }).join("");
+    }).join("\n");
+    function manual() { statsEl.textContent = text; }
+    if (navigator.share) navigator.share({ text: text }).catch(function (e) { if (e.name !== "AbortError") manual(); });
+    else if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { say("Hasil disalin.", "win"); }, manual);
+    else manual();
+  }
+
   function submit() {
     if (over) return;
     if (current.length < LEN) {
@@ -375,49 +464,18 @@
       say(word + " tidak ada di kamus.");
       return;
     }
-    var s = score(word, secret);
     var r = guesses.length;
     guesses.push(word);
     current = [];
-
-    var row = rowEl(r);
-    var tiles = row.querySelectorAll(".tile");
-    var mk = marks(word, secret);
-    for (var i = 0; i < LEN; i++) {
-      tiles[i].classList.remove("filled");
-      tiles[i].classList.add("done");
-      if (mode === "classic") {
-        var m = mk[i];
-        tiles[i].dataset.m = m;
-        tiles[i].disabled = true;
-        tiles[i].setAttribute("aria-label", "Huruf " + word[i] + ", " + MARK_NAMES[m]);
-        paintKey(word[i], m === 2 ? "g" : m === 1 ? "y" : "r");
-      } else {
-        tiles[i].disabled = false;
-        tiles[i].setAttribute("aria-label", "Huruf " + word[i] + ", ketuk untuk menandai");
-      }
-    }
-    row.querySelectorAll(".count").forEach(function (cell, idx) {
-      var k = cell.dataset.k;
-      cell.textContent = s[k];
-      cell.setAttribute("aria-label", s[k] + " huruf " + MARK_NAMES[{ y: 1, g: 2, r: 3 }[k]]);
-      cell.setAttribute("role", "img");
-      cell.classList.add("on", "pop");
-      cell.style.animationDelay = idx * 90 + "ms";
-    });
-
-    if (word === secret) {
+    paintRow(r, word);
+    say("");
+    if (word === secret || guesses.length >= MAX_TRIES) {
       over = true;
-      say("Benar! Jawabannya " + secret + " (" + guesses.length + " tebakan).", "win");
+      record(word === secret);
+      showEnd();
       updateHintBtn();
-    } else if (guesses.length >= MAX_TRIES) {
-      over = true;
-      say("Kesempatan habis. Jawabannya " + secret + ".", "lose");
-      showAnswer();
-      updateHintBtn();
-    } else {
-      say("");
     }
+    save();
   }
 
   function typeLetter(ch) {
@@ -436,9 +494,11 @@
   // Urutan tanda: kosong, kuning, hijau, merah
   boardEl.addEventListener("click", function (e) {
     var tile = e.target.closest(".tile.done");
-    if (!tile) return;
+    if (!tile || mode === "classic") return;
     tile.dataset.m = (Number(tile.dataset.m) + 1) % 4;
     tile.setAttribute("aria-label", "Huruf " + tile.textContent + ", " + MARK_NAMES[tile.dataset.m]);
+    syncKeys();
+    save();
   });
 
   // Lepas fokus setelah klik/sentuh supaya Enter fisik mengirim tebakan; fokus keyboard (detail 0) dibiarkan
@@ -502,6 +562,8 @@
     revealEl.hidden = true;
     revealEl.innerHTML = "";
     buildBoard();
+    endEl.hidden = true;
+    var old = load(key(), null);
     if (!secret) {
       over = true;
       updateHintBtn();
@@ -509,12 +571,41 @@
       return;
     }
     over = false;
-    updateHintBtn();
     say("");
+    if (old && old.secret) {
+      secret = old.secret;
+      guesses = old.guesses;
+      hintPos = old.hints;
+      over = old.over;
+      guesses.forEach(function (w, i) { paintRow(i, w); });
+      boardEl.querySelectorAll(".tile").forEach(function (t, i) { t.dataset.m = old.marks[i]; });
+      if (hintPos.length) hintLineEl.textContent = "Hint: " + secret.split("").map(function (c, i) { return hintPos.indexOf(i) >= 0 ? c : "_"; }).join(" ");
+      if (over) showEnd(); else syncKeys();
+    }
+    updateHintBtn();
+    save();
+  }
+
+  // Permainan yang ditinggalkan di tengah jalan dihitung kalah
+  var newBtn = document.getElementById("newGame"), armed = 0;
+  function newGame() {
+    if (!over && guesses.length && !armed) {
+      newBtn.textContent = "Yakin?";
+      armed = setTimeout(function () { armed = 0; newBtn.textContent = "Game baru"; }, 3000);
+      return;
+    }
+    if (!over && guesses.length) record(false);
+    clearTimeout(armed);
+    armed = 0;
+    newBtn.textContent = "Game baru";
+    try { localStorage.removeItem(key()); } catch (e) {}
+    start();
   }
 
   hintBtn.addEventListener("click", function () { giveHint(); hintBtn.blur(); });
-  document.getElementById("newGame").addEventListener("click", start);
+  newBtn.addEventListener("click", newGame);
+  document.getElementById("again").addEventListener("click", newGame);
+  document.getElementById("share").addEventListener("click", share);
 
   var langButtons = document.querySelectorAll("#langGroup button");
   var modeButtons = document.querySelectorAll("#modeGroup button");
